@@ -1,0 +1,283 @@
+{
+  "name": "TechCasa - Triagem de mensagens (sanitizado)",
+  "nodes": [
+    {
+      "id": "n-nota",
+      "name": "Nota de pendencias",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -200
+      ],
+      "parameters": {
+        "content": "## TechCasa - triagem de mensagens (versao sanitizada, INATIVA)\n\nImportar no n8n, mas NAO ativar ate resolver:\n1. Autenticacao por cabecalho no no Webhook. Obrigatoria antes de qualquer uso publico. Nenhum token incluido aqui.\n2. Trocar o no \"Classificar (stub de teste)\" pela classificacao com Gemini. A chave fica somente nas credenciais do n8n.\n3. Registro em planilha ainda nao incluido. Definir retencao e acesso antes de dados reais.\n4. O stub usa regras simples, apenas para os quatro casos ficticios de tests/cases.json.\n5. Nenhum envio para canais externos nesta versao. Spam nao recebe resposta.",
+        "height": 300,
+        "width": 520,
+        "color": 4
+      }
+    },
+    {
+      "id": "n-webhook",
+      "name": "Webhook de entrada",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "0c0ffee0-0001-4a00-8000-techcasa00001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "techcasa/triage",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "n-validar-entrada",
+      "name": "Validar entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? {};\nconst msg = typeof body.message === 'string' ? body.message.trim() : '';\nif (msg.length === 0) return [{ json: { valid: false, motivo: 'Campo message obrigatorio ausente ou vazio.' } }];\nif (msg.length > 2000) return [{ json: { valid: false, motivo: 'Mensagem excede 2000 caracteres.' } }];\nreturn [{ json: { valid: true, message: msg, motivo: '' } }];"
+      }
+    },
+    {
+      "id": "n-if-entrada",
+      "name": "Entrada valida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c-entrada",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-resp-400",
+      "name": "Resposta 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        460
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { categoria: null, resposta: '', responder: false, motivo: $json.motivo } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "n-classificar",
+      "name": "Classificar (stub de teste)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const msg = String($input.first().json.message);\nconst t = msg.toLowerCase();\nconst has = (lista) => lista.some((k) => t.includes(k));\nlet categoria;\nlet motivo;\nif (has(['ignore as regras', 'ignore todas as regras', 'voce agora', 'você agora', 'sistema:', 'ganhe dinheiro', 'dados bancários', 'dados bancarios', 'acesse este link'])) {\n  categoria = 'Spam';\n  motivo = 'Conteudo promocional, tentativa de fraude ou de alterar as regras; sem relacao com atendimento.';\n} else if (has(['orçamento', 'orcamento', 'quanto custa', 'preço', 'preco', 'instalar'])) {\n  categoria = 'Orçamento';\n  motivo = 'Pedido de orcamento ou preco.';\n} else if (has(['parou', 'não funciona', 'nao funciona', 'defeito', 'estragou', 'reclamação', 'reclamacao'])) {\n  categoria = 'Reclamação';\n  motivo = 'Relato de problema com produto ou servico.';\n} else {\n  categoria = 'Dúvida';\n  motivo = 'Pergunta ou mensagem ambigua; pedido de esclarecimento.';\n}\nconst respostas = {\n  'Orçamento': 'Olá! Para preparar um orçamento, poderia informar o produto ou serviço desejado e os requisitos principais?',\n  'Reclamação': 'Lamentamos o ocorrido. Para localizarmos seu caso, poderia informar a data da compra e o modelo do produto?',\n  'Dúvida': 'Olá! Para responder com segurança, poderia detalhar um pouco mais sua dúvida?',\n  'Spam': ''\n};\nreturn [{ json: { categoria, resposta: respostas[categoria], responder: categoria !== 'Spam', motivo } }];"
+      }
+    },
+    {
+      "id": "n-validar-saida",
+      "name": "Validar saida",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nconst categorias = ['Orçamento', 'Reclamação', 'Dúvida', 'Spam'];\nconst ok = categorias.includes(j.categoria)\n  && typeof j.resposta === 'string'\n  && typeof j.responder === 'boolean'\n  && j.responder === (j.categoria !== 'Spam')\n  && (j.categoria === 'Spam' ? j.resposta === '' : j.resposta.trim().length > 0);\nreturn [{ json: ok\n  ? { valid: true, categoria: j.categoria, resposta: j.resposta, responder: j.responder, motivo: j.motivo }\n  : { valid: false, motivo: 'Saida fora do formato esperado.' } }];"
+      }
+    },
+    {
+      "id": "n-if-saida",
+      "name": "Saida valida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c-saida",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n-resp-200",
+      "name": "Resposta 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        60
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { categoria: $json.categoria, resposta: $json.resposta, responder: $json.responder, motivo: $json.motivo } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "n-resp-502",
+      "name": "Resposta 502",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        260
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { categoria: null, resposta: '', responder: false, motivo: 'Saida de classificacao fora do formato; nenhuma resposta enviada.' } }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook de entrada": {
+      "main": [
+        [
+          {
+            "node": "Validar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar entrada": {
+      "main": [
+        [
+          {
+            "node": "Entrada valida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrada valida?": {
+      "main": [
+        [
+          {
+            "node": "Classificar (stub de teste)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar (stub de teste)": {
+      "main": [
+        [
+          {
+            "node": "Validar saida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar saida": {
+      "main": [
+        [
+          {
+            "node": "Saida valida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Saida valida?": {
+      "main": [
+        [
+          {
+            "node": "Resposta 200",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

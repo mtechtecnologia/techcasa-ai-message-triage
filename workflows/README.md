@@ -1,0 +1,3 @@
+# Workflows n8n
+
+Coloque aqui somente exportações JSON revisadas e sem credenciais ou dados reais. O arquivo `techcasa-triagem.json` é a exportação do n8n da versão testada (Gemini `gemini-3.5-flash-lite`, Google Sheets, três tentativas com espera de 1 segundo). Não contém valores de credenciais: as credenciais são só referências por nome. O arquivo `techcasa-triagem-stub.json` é a versão de teste anterior, preservada como referência.
